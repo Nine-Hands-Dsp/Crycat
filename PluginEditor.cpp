@@ -565,6 +565,7 @@ public:
         // ---- inverseur MAN / AUTO : position intermédiaire affichée brièvement pendant la bascule ----
         {
             const bool moving = Time::getMillisecondCounterHiRes() < toggleMidUntil;
+            g.setOpacity (1.0f);   // JUCE dessine les images avec l'opacité de la dernière couleur : on la remet à 100 %
             g.drawImage ((moving ? tg[1] : (drawnAuto ? tg[2] : tg[0])).get(), r (kToggle));
         }
 
