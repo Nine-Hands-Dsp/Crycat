@@ -1,7 +1,7 @@
 # Crycat - historique des modifications
 
 ## 2.2.1 (18 déc. 2026)
-- Demande : « applique toutes tes recommandations » (comparatif GitHub / NAS du 18 déc.). Repris du NAS : à chaque ouverture d'un projet, d'une chaîne ou d'un preset, la fenêtre s'ouvre à la taille par défaut choisie ; une taille choisie pour une seule fenêtre reste valable jusqu'à la fermeture de REAPER.
+- Repris du NAS : à chaque ouverture d'un projet, d'une chaîne ou d'un preset, la fenêtre s'ouvre à la taille par défaut choisie ; une taille choisie pour une seule fenêtre reste valable jusqu'à la fermeture de REAPER.
 - Repris du NAS : images (verres, repères, interrupteurs) toujours dessinées à 100 % d'opacité (elles ne prennent plus l'opacité d'un texte en fondu).
 
 ## 2.0.2 (6 déc. 2026)
