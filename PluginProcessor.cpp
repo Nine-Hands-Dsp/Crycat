@@ -488,6 +488,7 @@ void CrycatProcessor::setStateInformation (const void* data, int size)
             noteAuto = nAuto;
             noteFs   = nFs;
             uiScaleIdx = jlimit (-1, 2, (int) st.getProperty ("uiScaleIdx", -1));
+            uiScaleIdx = -1;   // NINEHANDS_SIZE_SESSION : la fenetre rouvre a la taille par defaut du plugin (taille de l'instance gardee pendant la session seulement)
             currentFactory = jlimit (0, kNumFactory - 1, (int) st.getProperty ("factory", 0));
             autoMin = (float) (double) st.getProperty ("autoMin", 1.0);
             autoMax = (float) (double) st.getProperty ("autoMax", 0.0);
