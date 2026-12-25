@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "NineHandsText.h"
 #include "PluginEditor.h"
 
 using namespace juce;
@@ -70,25 +71,26 @@ AudioProcessorValueTreeState::ParameterLayout CrycatProcessor::createLayout()
     std::vector<std::unique_ptr<RangedAudioParameter>> p;
     StringArray names;
     for (int i = 0; i < crycat::kNumRanges; ++i) names.add (crycat::range (i).name);
-    auto pct = AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return String (roundToInt (v * 100.0f)) + " %"; });
+    namespace T = NineHandsText;                                // textes montrés par le DAW : unités et décimales utiles
+    const auto pct = T::percent01();
 
-    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "pedal", 1 }, "Wah Pedal (heel 0 % / toe 100 %)", NormalisableRange<float> (0.0f, 1.0f), 0.0f, pct));
-    p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "range", 1 }, "Range (selector)", names, 2));
-    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "q", 1 }, "Q (resonance)", NormalisableRange<float> (0.0f, 1.0f), 0.40f, pct));
-    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "purr", 1 }, "Purr (inductor grit)", NormalisableRange<float> (0.0f, 1.0f), 0.20f, pct));
-    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "boost", 1 }, "Boost (0 to +15 dB)", NormalisableRange<float> (0.0f, 1.0f), 0.0f,
-                                                        AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return "+" + String (v * 15.0f, 1) + " dB"; })));
-    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "active", 1 }, "Effect On (footswitch)", true));
-    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "auto", 1 }, "Auto-Engage (MAN / AUTO switch)", false));
-    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "smooth", 1 }, "Pedal Glide (smoothing)",
-                                                        NormalisableRange<float> (0.0f, 250.0f, 0.0f, 0.5f), 15.0f, AudioParameterFloatAttributes().withLabel ("ms")));
-    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "autooff", 1 }, "Auto-Engage Release (heel rest time)",
-                                                        NormalisableRange<float> (100.0f, 2000.0f, 0.0f, 0.5f), 400.0f, AudioParameterFloatAttributes().withLabel ("ms")));
-    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "heel", 1 }, "Pedal Calibration Heel (min)", NormalisableRange<float> (0.0f, 1.0f), 0.0f));
-    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "toe", 1 },  "Pedal Calibration Toe (max)",  NormalisableRange<float> (0.0f, 1.0f), 1.0f));
+    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "pedal", 1 }, "Wah Pedal (Heel 0 % / Toe 100 %)", NormalisableRange<float> (0.0f, 1.0f), 0.0f, pct));
+    p.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "range", 1 }, "Range (Selector)", names, 2));
+    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "q", 1 }, "Q (Resonance)", NormalisableRange<float> (0.0f, 1.0f), 0.40f, pct));
+    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "purr", 1 }, "Purr (Inductor Grit)", NormalisableRange<float> (0.0f, 1.0f), 0.20f, pct));
+    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "boost", 1 }, "Boost (0 To +15 dB)", NormalisableRange<float> (0.0f, 1.0f), 0.0f,
+                                                        T::with ([] (float v) { return T::fixed (v * 15.0, 1, true) + " dB"; }, [] (const String& t) { return T::number (t) / 15.0f; })));
+    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "active", 1 }, "Effect On (Footswitch)", true));
+    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "auto", 1 }, "Auto-Engage (MAN / AUTO Switch)", false));
+    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "smooth", 1 }, "Pedal Glide (Smoothing)",
+                                                        NormalisableRange<float> (0.0f, 250.0f, 0.0f, 0.5f), 15.0f, T::unit ("ms", 0)));
+    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "autooff", 1 }, "Auto-Engage Release (Heel Rest Time)",
+                                                        NormalisableRange<float> (100.0f, 2000.0f, 0.0f, 0.5f), 400.0f, T::unit ("ms", 0)));
+    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "heel", 1 }, "Pedal Calibration Heel (Min)", NormalisableRange<float> (0.0f, 1.0f), 0.0f, pct));
+    p.push_back (std::make_unique<AudioParameterFloat> (ParameterID { "toe", 1 },  "Pedal Calibration Toe (Max)",  NormalisableRange<float> (0.0f, 1.0f), 1.0f, pct));
     p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "invert", 1 }, "MIDI Pedal Invert", true));
-    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "pc", 1 }, "Respond to MIDI Program Change (PC 1-10 = presets)", true));
-    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "latch", 1 }, "MIDI Switches Latching (127 = on / 0 = off)", false));
+    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "pc", 1 }, "Respond To MIDI Program Change (PC 1-10 = Presets)", true));
+    p.push_back (std::make_unique<AudioParameterBool> (ParameterID { "latch", 1 }, "MIDI Switches Latching (127 = On / 0 = Off)", false));
     return { p.begin(), p.end() };
 }
 

@@ -1,5 +1,10 @@
 # Crycat - historique des modifications
 
+## 2.3.1 (25 déc. 2026)
+- Valeurs des réglages dans le DAW : temps en ms sans décimales inutiles, calibrage de la pédale en %.
+- Une valeur tapée dans le DAW est comprise telle qu'elle est affichée.
+- Noms des réglages dans le DAW avec une majuscule à chaque mot.
+
 ## 2.3.0 (25 déc. 2026)
 - Presets dans un dossier : Load User Preset, Save User Preset et Preset Folder (clic sur la barre de presets ou clic droit) enregistrent et chargent autant de presets que voulu dans le dossier choisi, sous-dossiers compris. Un dossier par pédale, ou un seul pour toutes les pédales.
 - Les anciens presets User 1 à 9 sont repris automatiquement dans ce dossier.
