@@ -290,7 +290,7 @@ scr = Image.new('RGB', (gw * SS, gh * SS), (0, 0, 0)); ds = ImageDraw.Draw(scr)
 def st(x, y, s, size, fp=FB, col=AMBER, anchor='lm'):
     ds.text((x * SS, y * SS), s, font=font(fp, size), fill=col, anchor=anchor)
 M_ = 26
-st(M_, 0.085 * gh, 'RANGE 3  GCB95', 26); st(gw - M_, 0.085 * gh, 'ON', 26, anchor='rm')
+st(M_, 0.085 * gh, 'RANGE 3  CLASSIC', 26); st(gw - M_, 0.085 * gh, 'ON', 26, anchor='rm')
 ds.line((M_ * SS, 0.15 * gh * SS, (gw - M_) * SS, 0.15 * gh * SS), fill=(70, 46, 16), width=SS)
 px0, py0, px1, py1 = M_, 0.19 * gh, gw - M_, 0.52 * gh
 yz = (py0 + py1) / 2
@@ -323,7 +323,7 @@ img[gy0:gy1, X0 + gx0:X0 + gx1, :3] = np.clip(reg + scr * mk, 0, 255)
 pill = Image.new('RGBA', (W * SS, H * SS), (0, 0, 0, 0)); dp = ImageDraw.Draw(pill)
 x0, y0 = F(PILL[0], PILL[1]); x1, y1 = F(PILL[2], PILL[3])
 dp.rounded_rectangle((x0 * SS, y0 * SS, x1 * SS, y1 * SS), (y1 - y0) / 2 * SS, fill=(8, 7, 7, 240), outline=(120, 118, 116, 200), width=SS)
-dp.text(((x0 + x1) / 2 * SS, (y0 + y1) / 2 * SS), 'GCB95 Classic', font=font(FM, 40), fill=(236, 234, 232, 255), anchor='mm')
+dp.text(((x0 + x1) / 2 * SS, (y0 + y1) / 2 * SS), 'Classic Wah', font=font(FM, 40), fill=(236, 234, 232, 255), anchor='mm')
 for sgn, xa in ((-1, x0 + 34), (1, x1 - 34)):
     cy = (y0 + y1) / 2; s_ = 11
     dp.polygon([((xa - sgn * s_ / 2) * SS, (cy - s_) * SS), ((xa - sgn * s_ / 2) * SS, (cy + s_) * SS), ((xa + sgn * s_ * 0.9) * SS, cy * SS)], fill=(160, 158, 156, 255))

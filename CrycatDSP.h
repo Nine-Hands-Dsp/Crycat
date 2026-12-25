@@ -1,12 +1,12 @@
 #pragma once
 // CRYCAT (NINE HANDS | DSP) : moteur audio de la wah, sans dépendance à JUCE (testable seul : tests/test_dsp.cpp)
-// Modèle GCB95 : filtre passe-bande résonant (inducteur 500 mH + 0.01 µF dans la boucle
+// Filtre passe-bande résonant (inducteur 500 mH + 0.01 µF dans la boucle
 // de contre-réaction) dont la fréquence centrale balaye de 450 Hz (talon) à 1,6 kHz (pointe), avec une partie
 // des graves qui passe toujours (plus au talon qu'à la pointe). Modifications CRYCAT :
-//   - RANGE : 6 plages de balayage (de la wah basse / 7 cordes à la wah « shriek »), la 3 = GCB95 d'origine
+//   - RANGE : 6 plages de balayage (de la wah basse / 7 cordes à la wah « shriek »), la 3 = balayage classique
 // Q : résonance
 //   - PURR  : saturation de l'inducteur + attaque de l'étage d'entrée (grain, « miaulement » plus rauque)
-//   - BOOST : gain de sortie 0 à +15 dB (comme le booster de la 535Q)
+//   - BOOST : gain de sortie 0 à +15 dB
 //   - AUTO  : enclenchement automatique quand la pédale quitte le talon, coupure après un repos au talon
 #include <cmath>
 #include <algorithm>
@@ -23,8 +23,8 @@ namespace crycat
         static const Range r[kNumRanges] = {
             { "1 - Low / 7-string",    "LOW",     220.0f,  900.0f },
             { "2 - Dark",              "DARK",    320.0f, 1250.0f },
-            { "3 - GCB95 Classic",     "GCB95",   450.0f, 1600.0f },
-            { "4 - Vintage (V847)",    "VINTAGE", 480.0f, 2100.0f },
+            { "3 - Classic",           "CLASSIC", 450.0f, 1600.0f },
+            { "4 - Vintage",           "VINTAGE", 480.0f, 2100.0f },
             { "5 - Bright",            "BRIGHT",  600.0f, 2600.0f },
             { "6 - Shriek",            "SHRIEK",  750.0f, 3200.0f },
         };

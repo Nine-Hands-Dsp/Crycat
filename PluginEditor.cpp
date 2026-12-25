@@ -1,9 +1,6 @@
 #include "PluginEditor.h"
-#include "NineHandsUserPresets.h"
 #include <BinaryData.h>
-#include "WigaWindowSize.h"
 #include "NineHandsMenu.h"
-#include "NineHandsGlow.h"
 
 using namespace juce;
 
@@ -421,32 +418,6 @@ namespace
     // menu de taille de fenêtre (identique à Ring Think / Wharry) + taille par défaut des nouvelles fenêtres (comme Octopus)
     constexpr int kNumSizes = 3;           // 60 % (défaut d'origine) / 75 % / 100 %
 
-    void addSizeItems (PopupMenu& m, const CrycatEditor* ed)
-    {
-        const int cur = ed != nullptr ? ed->getScaleIndex() : -1;
-        const int def = WigaWindowSize::defaultIndex (JucePlugin_Name, kNumSizes);
-        const char* names[kNumSizes] = { "60 %", "75 %", "100 %" };
-        PopupMenu defSizes;
-        for (int i = 0; i < kNumSizes; ++i)
-        {
-            m.addItem (901 + i, String (names[i]) + (i == def ? "  (default)" : ""), true, cur == i);
-            defSizes.addItem (911 + i, names[i], true, i == def);
-        }
-        m.addSeparator();
-        m.addSubMenu ("Default size (new windows)", defSizes);
-    }
-
-    void handleSizeChoiceOld (int r, CrycatEditor* ed)
-    {
-        if (ed == nullptr) return;
-        if (r >= 901 && r < 901 + kNumSizes) ed->setScaleIndex (r - 901);
-        else if (r >= 911 && r < 911 + kNumSizes)
-        {
-            WigaWindowSize::setDefaultIndex (JucePlugin_Name, r - 911);   // toutes les nouvelles fenêtres de ce plugin
-            ed->setScaleIndex (r - 911);                                  // et cette fenêtre tout de suite
-        }
-    }
-
     float rangeAngleDeg (int i) { return -125.0f + 50.0f * (float) jlimit (0, crycat::kNumRanges - 1, i); }
     Point<float> rangeNumberPos (int i)
     {
@@ -454,22 +425,11 @@ namespace
         return { kKnob.x + std::sin (a) * r, kKnob.y - std::cos (a) * r };
     }
 
-    // index d'un potard : seul calque qui tourne (ombre, chapeau « spun » et bague sont fixes et dans le fond) ;
-    // flou de mouvement selon l'angle parcouru (montée immédiate, retombée x0,6 par image, pas de 3° au plus)
+    // index d'un potard : seul calque qui tourne (ombre, chapeau « spun » et bague sont fixes et dans le fond), toujours net
     struct MarkerAnim
     {
-        float shown = -1000.0f, last = -1000.0f, span = 0.0f, dir = 1.0f, drawnSpan = -1.0f;
-        bool step (float a)                         // a en degrés ; renvoie true si l'image change
-        {
-            if (shown < -999.0f) { shown = last = a; return true; }
-            const float v = a - last; last = a;
-            if (std::abs (v) > 1.0e-3f) dir = v > 0.0f ? 1.0f : -1.0f;
-            span = jmax (jmin (std::abs (v), 40.0f), span * 0.6f);
-            if (span < 0.15f) span = 0.0f;
-            const bool ch = std::abs (a - shown) > 1.0e-3f || std::abs (span - drawnSpan) > 1.0e-3f;
-            shown = a; drawnSpan = span;
-            return ch;
-        }
+        float shown = -1000.0f;
+        bool step (float a) { if (std::abs (a - shown) <= 1.0e-3f) return false; shown = a; return true; }      // a en degrés ; vrai si l'image change
     };
 }
 
@@ -499,6 +459,8 @@ public:
         glow = (float) NineHandsGlow::percent (JucePlugin_Name) / 100.0f;
         setOpaque (true);
         setMouseCursor (MouseCursor::NormalCursor);
+        lastPresetCounter = proc.presetCounter.load();
+        presetText = presetName();
         startTimerHz (30);
     }
     ~PedalView() override { stopTimer(); }
@@ -756,7 +718,7 @@ private:
         print = im;
     }
 
-    // index d'un potard, flou de mouvement par moyenne progressive (comme nh::Knob)
+    // index d'un potard
     void drawMarker (Graphics& g, const Image& img, Point<float> c0, float sizeUnits, const MarkerAnim& an)
     {
         const Image& im = img.isValid() ? img : markerSrc;
@@ -769,13 +731,7 @@ private:
         };
         Graphics::ScopedSaveState ss (g);
         g.setImageResamplingQuality (Graphics::highResamplingQuality);
-        if (an.span <= 0.0f) { g.drawImageTransformed (im, place (an.shown), false); return; }
-        const int n = jlimit (4, 16, (int) std::ceil (an.span / 3.0f) + 1);
-        for (int k = 0; k < n; ++k)
-        {
-            g.setOpacity (1.0f / (float) (k + 1));
-            g.drawImageTransformed (im, place (an.shown - an.dir * an.span * (float) k / (float) (n - 1)), false);
-        }
+        g.drawImageTransformed (im, place (an.shown), false);
     }
 
     // écran ambre dans la vitre encastrée : plage + état, courbe de réponse, fréquence centrale, Q / BOOST, course de la pédale
@@ -861,12 +817,21 @@ private:
     }
 
     // ------------------------------------------------------------ pastille : barre de presets, remplacée par la ligne d'état
-    String presetName() const { return CrycatProcessor::factory (proc.getCurrentFactory()).name; }
+    String presetName() const
+    {
+        return proc.presets.line (proc.currentPreset.load(), CrycatProcessor::kNumFactory, [] (int i) { return CrycatProcessor::factory (i).name; });
+    }
     void stepPreset (int d)
     {
-        const int n = CrycatProcessor::kNumFactory;
-        proc.loadFactory ((proc.getCurrentFactory() + d + n) % n);
+        userPresets.step (d, proc.currentPreset.load(), CrycatProcessor::kNumFactory, [this] (int i) { proc.loadFactory (i); });
         statusUntil = 0.0;
+    }
+    // message bref à la place du nom du preset
+    void say (const String& t)
+    {
+        learnMsg = t;
+        learnMsgUntil = statusUntil = Time::getMillisecondCounterHiRes() + 1800.0;
+        lastPresetCounter = proc.presetCounter.load();
     }
     void drawPill (Graphics& g)
     {
@@ -876,38 +841,29 @@ private:
         g.setColour (Colour (0xc8787674));
         g.drawRoundedRectangle (pr.reduced (0.5f * s), pr.getHeight() * 0.5f, jmax (1.0f, 0.5f * s));
         g.setFont (font (tfMed, 20.0f * s));
-        const float sa = jlimit (0.0f, 1.0f, statusAlpha);
-        if (sa < 0.999f)
+        for (int side = 0; side < 2; ++side)                       // flèches toujours affichées
         {
-            g.setColour (Colour (0xffeceae8).withAlpha (1.0f - sa));
-            g.drawFittedText (presetName(), pr.reduced (36.0f * s, 0).toNearestInt(), Justification::centred, 1, 0.7f);
-            for (int side = 0; side < 2; ++side)
-            {
-                const float cx = side == 0 ? pr.getX() + 17.0f * s : pr.getRight() - 17.0f * s, cy = pr.getCentreY(), t = 5.5f * s;
-                const bool hov = pillHover == side + 1;
-                Path tri;
-                if (side == 0) tri.addTriangle (cx + t * 0.5f, cy - t, cx + t * 0.5f, cy + t, cx - t * 0.9f, cy);
-                else           tri.addTriangle (cx - t * 0.5f, cy - t, cx - t * 0.5f, cy + t, cx + t * 0.9f, cy);
-                g.setColour ((hov ? Colours::white : Colour (0xffa09e9c)).withAlpha (1.0f - sa));
-                g.fillPath (tri);
-            }
+            const float cx = side == 0 ? pr.getX() + 17.0f * s : pr.getRight() - 17.0f * s, cy = pr.getCentreY(), t = 5.5f * s;
+            Path tri;
+            if (side == 0) tri.addTriangle (cx + t * 0.5f, cy - t, cx + t * 0.5f, cy + t, cx - t * 0.9f, cy);
+            else           tri.addTriangle (cx - t * 0.5f, cy - t, cx - t * 0.5f, cy + t, cx + t * 0.9f, cy);
+            g.setColour (pillHover == side + 1 ? Colours::white : Colour (0xffa09e9c));
+            g.fillPath (tri);
         }
-        if (sa > 0.001f)
-        {
-            g.setColour (Colour (0xffeceae8).withAlpha (sa));
-            g.drawFittedText (drawnStatus, pr.reduced (pr.getHeight() * 0.5f, 0).toNearestInt(), Justification::centred, 1, 0.6f);
-        }
+        g.setColour (Colour (0xffeceae8));                         // entre elles : le nom du preset, ou la ligne d'état pendant les réglages
+        g.drawFittedText (statusAlpha > 0.0f ? drawnStatus : presetText, pr.reduced (34.0f * s, 0).toNearestInt(), Justification::centred, 1, 0.6f);
     }
 
     String statusText() const
     {
-        if (proc.isCalibrating()) return "CALIBRATION: sweep the pedal heel <-> toe";
+        if (proc.isCalibrating()) return String (CharPointer_UTF8 ("CALIBRATION  \xc2\xb7  Heel <-> Toe"));
         const int lt = proc.learnTarget.load();
-        if (lt >= 0) return String ("MIDI LEARN: move a control for ") + CrycatProcessor::learnDef (lt).name;
+        if (lt >= 0) return String (CharPointer_UTF8 ("MIDI LEARN  \xc2\xb7  ")) + CrycatProcessor::learnDef (lt).name;
         if (Time::getMillisecondCounterHiRes() < learnMsgUntil) return learnMsg;      // "<Commande> = CC n" pendant 2 s
         auto pc = [this] (const char* id) { return String (roundToInt (proc.apvts.getParameter (id)->getValue() * 100.0f)) + " %"; };
-        return "PEDAL " + String (roundToInt (proc.getPedalShown() * 100.0f)) + " %"
-             + "  \xc2\xb7  Q " + pc ("q") + "  \xc2\xb7  PURR " + pc ("purr") + "  \xc2\xb7  BOOST " + pc ("boost");
+        if (shown == showPedal) return "PEDAL  " + String (roundToInt (proc.getPedalShown() * 100.0f)) + " %";      // la commande qui bouge : le texte tient entre les flèches
+        if (shown == showRange) return "RANGE  " + String (crycat::range (currentRange()).name);
+        return "Q " + pc ("q") + String (CharPointer_UTF8 ("  \xc2\xb7  ")) + "PURR " + pc ("purr") + String (CharPointer_UTF8 ("  \xc2\xb7  ")) + "BOOST " + pc ("boost");
     }
 
     void timerCallback() override
@@ -933,6 +889,12 @@ private:
             repaint();
         }
 
+        if (now - lastGlowReadMs > 3000.0)                // réglage Glow commun à toutes les fenêtres
+        {
+            lastGlowReadMs = now;
+            const float gl = (float) NineHandsGlow::percent (JucePlugin_Name) / 100.0f;
+            if (std::abs (gl - glow) > 0.001f) { glow = gl; repaint(); }
+        }
         proc.pollCalibration();
         // anti-gel : positions du plateau précalculées au fil des ticks (budget de quelques ms), jamais dans paint
         if (getWidth() > 0 && resizeSettle == 0)
@@ -955,17 +917,17 @@ private:
         const int rg = currentRange();
         const bool autoM = param ("auto"), on = proc.isEffectOn(), armed = autoM && param ("active");
         const float ped = proc.getPedalShown();
-        bool screen = false, moved = false;
+        bool screen = false, moved = false, edited = false;       // edited : un réglage du preset a bougé (pas la pédale ni le footswitch)
 
         if (std::abs (ped - drawnPedal) > 0.002f)
         {
-            if (drawnPedal >= 0.0f) moved = true;
+            if (drawnPedal >= 0.0f) { moved = true; shown = showPedal; }
             drawnPedal = ped; screen = true;
             askRepaint (r (treadle.designBounds()).toNearestInt().expanded (2));
         }
         if (rg != drawnRange)
         {
-            if (drawnRange >= 0) moved = true;
+            if (drawnRange >= 0) { moved = edited = true; shown = showRange; }
             const float h = kKnobR + 34.0f;
             askRepaint (r (Rectangle<float> (kKnob.x - h, kKnob.y - h, 2 * h, 2 * h)).toNearestInt().expanded (2));
             drawnRange = rg; screen = true;
@@ -975,7 +937,7 @@ private:
         if (drawnAuto != autoM && drawnStarted) toggleMidUntil = now + 55.0;
         if (autoM != drawnAuto || on != drawnOn || armed != drawnArmed)
         {
-            if (drawnStarted) moved = true;
+            if (drawnStarted) { moved = true; edited = edited || autoM != drawnAuto; }
             drawnAuto = autoM; drawnOn = on; drawnArmed = armed; screen = true;
             askRepaint (r (kToggle).toNearestInt().expanded (3));
         }
@@ -997,7 +959,7 @@ private:
             const float v = proc.apvts.getParameter (kSmallId[i])->getValue();
             if (std::abs (v - drawnSmall[i]) > 0.002f)
             {
-                if (drawnSmall[i] >= 0.0f) moved = true;
+                if (drawnSmall[i] >= 0.0f) { moved = edited = true; shown = showKnobs; }
                 drawnSmall[i] = v; screen = true;      // Q et BOOST changent la courbe
             }
             if (smallAnim[i].step (-135.0f + 270.0f * drawnSmall[i]))
@@ -1005,17 +967,17 @@ private:
         }
         if (screen) askRepaint (r (kScreen).toNearestInt().expanded (2));
 
-        // pastille : la ligne d'état prend la place des presets pendant les réglages (fondu ~120 ms), puis s'efface (~300 ms)
-        const String st = statusText();
-        const bool special = proc.learnTarget.load() >= 0 || proc.isCalibrating() || now < learnMsgUntil;
-        if (moved || special) statusUntil = now + 2500.0;
-        const float target = (now < statusUntil) ? 1.0f : 0.0f;
-        statusAlpha += (target - statusAlpha) * (target > statusAlpha ? 0.45f : 0.11f);
-        if (std::abs (statusAlpha - target) < 0.004f) statusAlpha = target;
-        const int fac = proc.getCurrentFactory();
-        if (st != drawnStatus || std::abs (statusAlpha - drawnStatusAlpha) > 0.003f || fac != drawnFactory)
+        // pastille : pendant les réglages, la ligne d'état remplace le nom du preset entre les flèches (sans fondu, jamais d'écran vide)
+        const int pc = proc.presetCounter.load();
+        if (pc != lastPresetCounter) { lastPresetCounter = pc; moved = edited = false; statusUntil = learnMsgUntil = 0.0; }       // preset chargé : son nom tout de suite
+        if (edited) proc.currentPreset = NineHandsPresets::editedIndex;       // son nom reste affiché, suivi de « * »
+        const String st = statusText(), pn = presetName();
+        if (moved || proc.learnTarget.load() >= 0 || proc.isCalibrating()) statusUntil = now + 2500.0;
+        else if (now < learnMsgUntil) statusUntil = jmax (statusUntil, learnMsgUntil);
+        statusAlpha = now < statusUntil && st.isNotEmpty() ? 1.0f : 0.0f;
+        if (st != drawnStatus || std::abs (statusAlpha - drawnStatusAlpha) > 0.003f || pn != presetText)
         {
-            drawnStatus = st; drawnStatusAlpha = statusAlpha; drawnFactory = fac;
+            drawnStatus = st; drawnStatusAlpha = statusAlpha; presetText = pn;
             askRepaint (r (kPill).toNearestInt().expanded (2));
         }
     }
@@ -1026,18 +988,21 @@ private:
         PopupMenu m, rgs;
         m.setLookAndFeel (&menuLnf);
         NineHandsMenu::addHeader (m, menuLnf.f, NineHandsMenu::icoPreset, NineHandsMenu::kAccent, "Presets", presetName());
-        const int cur = proc.getCurrentFactory();
+        m.addSectionHeader ("Factory Presets");
+        const int cur = proc.currentPreset.load();
         for (int i = 0; i < CrycatProcessor::kNumFactory; ++i)
-            m.addItem (101 + i, String (i + 1) + ". " + CrycatProcessor::factory (i).name, true, i == cur);
+            NineHandsMenu::addItem (m, 101 + i, String (i + 1) + ". " + CrycatProcessor::factory (i).name, NineHandsMenu::icoDot, true, i == cur);
+        m.addSeparator();
+        userPresets.add (m, cur);
         m.addSeparator();
         const int cr = currentRange();
-        for (int i = 0; i < crycat::kNumRanges; ++i) rgs.addItem (1 + i, crycat::range (i).name, true, i == cr);
-        m.addSubMenu ("Sweep range", rgs);
+        for (int i = 0; i < crycat::kNumRanges; ++i) NineHandsMenu::addItem (rgs, 1 + i, crycat::range (i).name, NineHandsMenu::icoDot, true, i == cr);
+        m.addSubMenu ("Sweep Range", rgs);
         Component::SafePointer<PedalView> sp (this);
-        m.showMenuAsync (PopupMenu::Options().withMousePosition(), [sp] (int res)
+        m.showMenuAsync (NineHandsWindow::centredOn (m, menuLnf, localAreaToGlobal (r (kPill).getSmallestIntegerContainer())), [sp] (int res)
         {
-            if (sp == nullptr || res == 0) return;
-            if (res >= 101) { sp->proc.loadFactory (res - 101); sp->statusUntil = 0.0; }
+            if (sp == nullptr || res == 0 || sp->userPresets.handle (res)) return;
+            if (res >= 101) sp->proc.loadFactory (res - 101);
             else sp->proc.setParamValue ("range", (float) (res - 1));
         });
     }
@@ -1063,7 +1028,7 @@ private:
         const int lt = proc.learnTarget.load();
         m.addItem (1000 + i, "MIDI Learn: " + name + " (" + proc.learnAssignText (i) + ")", true, lt == i);
         m.addItem (1100 + i, "Clear MIDI: " + name, proc.learnAssignText (i) != "none");
-        if (lt >= 0) m.addItem (1200, "Cancel MIDI learn");
+        if (lt >= 0) m.addItem (1200, "Cancel MIDI Learn");
         m.addSeparator();
     }
 
@@ -1074,8 +1039,8 @@ private:
             midi.addItem (1000 + i, String ("Learn: ") + CrycatProcessor::learnDef (i).name + " (" + proc.learnAssignText (i) + ")",
                           true, proc.learnTarget.load() == i);
         midi.addSeparator();
-        if (proc.learnTarget.load() >= 0) midi.addItem (1200, "Cancel MIDI learn");
-        midi.addItem (1201, "Clear all MIDI assignments");
+        if (proc.learnTarget.load() >= 0) midi.addItem (1200, "Cancel MIDI Learn");
+        midi.addItem (1201, "Clear All MIDI Assignments");
         midi.addSeparator();
         midi.addItem (1202, "MAN / AUTO and footswitch also learn a MIDI note", false);
         m.addSubMenu ("MIDI", midi);
@@ -1098,7 +1063,7 @@ public:
         PopupMenu m;
         m.setLookAndFeel (&menuLnf);
         const int lt = proc.learnTarget.load();
-        auto assign = [this] (int i) { const auto a = proc.learnAssignText (i); return a == "none" ? String ("not assigned") : a; };
+        auto assign = [this] (int i) { const auto a = proc.learnAssignText (i); return a == "none" ? String ("Not Assigned") : a; };
         if (learnIdx >= 0)
         {
             // menu d'une commande (tronc commun) : en-tête, MIDI Learn, Clear MIDI, Cancel MIDI learn
@@ -1108,25 +1073,25 @@ public:
             addHeader (m, menuLnf.f, ico, kAccent, name, "MIDI: " + assign (learnIdx));
             m.addItem (1000 + learnIdx, "MIDI Learn: " + name, true, lt == learnIdx);
             m.addItem (1100 + learnIdx, "Clear MIDI: " + name, proc.learnAssignText (learnIdx) != "none");
-            m.addItem (1200, "Cancel MIDI learn", lt >= 0);
+            m.addItem (1200, "Cancel MIDI Learn", lt >= 0);
             return m;
         }
 
-        addHeader (m, menuLnf.f, icoPedal, kAccent, "Crycat", "Vocal wah  v" + String (JucePlugin_VersionString));
+        addHeader (m, menuLnf.f, icoPedal, kAccent, "Crycat", "Vocal Wah  v" + String (JucePlugin_VersionString));
         PopupMenu factory;
-        const int cur = proc.getCurrentFactory();
+        const int cur = proc.currentPreset.load();
         for (int i = 0; i < CrycatProcessor::kNumFactory; ++i)
-            NineHandsMenu::addItem (factory, 101 + i, String (i + 1) + ". " + CrycatProcessor::factory (i).name, icoDot, true, i == cur && userSlot == 0);
-        m.addSubMenu ("Factory presets", factory);
-        NineHandsUserPresets::addMenus (m, "Crycat", 200, 300, userSlot);
+            NineHandsMenu::addItem (factory, 101 + i, String (i + 1) + ". " + CrycatProcessor::factory (i).name, icoDot, true, i == cur);
+        m.addSubMenu ("Factory Presets", factory);
+        userPresets.add (m, cur);
         m.addSeparator();
 
         PopupMenu settings;
-        settings.addSectionHeader ("Pedal glide (smoothing)");
+        settings.addSectionHeader ("Pedal Glide (Smoothing)");
         const float gl = proc.apvts.getRawParameterValue ("smooth")->load();
         for (int i = 0; i < 6; ++i) { const int ms[6] = { 0, 8, 15, 30, 60, 120 }; settings.addItem (61 + i, String (ms[i]) + " ms", true, std::abs (gl - (float) ms[i]) < 1.0f); }
         settings.addSeparator();
-        settings.addSectionHeader ("Switch off on heel after");
+        settings.addSectionHeader ("Switch Off On Heel After");
         const float ao = proc.apvts.getRawParameterValue ("autooff")->load();
         for (int i = 0; i < 5; ++i) { const int ms[5] = { 150, 300, 400, 800, 1500 }; settings.addItem (71 + i, String (ms[i]) + " ms", true, std::abs (ao - (float) ms[i]) < 1.0f); }
         m.addSubMenu ("Settings", settings);
@@ -1137,34 +1102,32 @@ public:
         for (int i = 0; i < CrycatProcessor::numLearn; ++i)
             NineHandsMenu::addItem (midi, 1000 + i, String ("Learn: ") + CrycatProcessor::learnDef (i).name + " (" + assign (i) + ")", i == CrycatProcessor::lFs ? icoSwitch : icoMidi, true, lt == i);
         midi.addSeparator();
-        midi.addItem (1200, "Cancel MIDI learn", lt >= 0);
-        midi.addItem (1201, "Clear all MIDI assignments");
+        midi.addItem (1200, "Cancel MIDI Learn", lt >= 0);
+        midi.addItem (1201, "Clear All MIDI Assignments");
         midi.addSeparator();
-        midi.addSectionHeader ("Expression pedal");
-        midi.addItem (35, "Calibrate (sweep heel <-> toe for 6 s)  -  " + proc.calibrationDescription());
-        midi.addItem (33, "Invert pedal direction", true, param ("invert"));
-        midi.addItem (34, "Reset pedal calibration");
-        midi.addItem (53, "Respond to MIDI Program Change (PC 1-10)", true, param ("pc"));
+        midi.addSectionHeader ("Expression Pedal");
+        midi.addItem (35, "Calibrate (Sweep Heel <-> Toe For 6 s)  -  " + proc.calibrationDescription());
+        midi.addItem (33, "Invert Pedal Direction", true, param ("invert"));
+        midi.addItem (34, "Reset Pedal Calibration");
+        midi.addItem (53, "Respond To MIDI Program Change (PC 1-10)", true, param ("pc"));
         m.addSubMenu ("MIDI", midi);
         m.addSeparator();
 
         const char* names[kNumSizes] = { "60 %", "75 %", "100 %" };
         int heights[kNumSizes];
         for (int i = 0; i < kNumSizes; ++i) heights[i] = (int) std::lround (kRefH * kScales[i]);
-        m.addSubMenu ("Plugin size", NineHandsWindow::sizeMenu (JucePlugin_Name, kNumSizes, names, heights, ed != nullptr ? ed->getHeight() : 0));
-        m.addSubMenu ("Glow intensity", NineHandsWindow::glowMenu (roundToInt (glow * 100.0f)));
+        m.addSubMenu ("Plugin Size", NineHandsWindow::sizeMenu (JucePlugin_Name, kNumSizes, names, heights, ed != nullptr ? ed->getHeight() : 0));
+        m.addSubMenu ("Glow Intensity", NineHandsWindow::glowMenu (roundToInt (glow * 100.0f)));
         return m;
     }
 private:
-    int userSlot = 0;                      // preset utilisateur charge (1..9), 0 = aucun
-
     void showMenu (Point<float> p)
     {
         auto m = buildMenu (learnIndexAt (p));
         Component::SafePointer<PedalView> sp (this);
         m.showMenuAsync (PopupMenu::Options().withMousePosition(), [sp] (int res)      // toujours là où l'on clique
         {
-            if (sp == nullptr || res == 0 || res == 9001) return;
+            if (sp == nullptr || res == 0 || res == 9001 || sp->userPresets.handle (res)) return;
             auto& pr = sp->proc;
             const int glideMs[6] = { 0, 8, 15, 30, 60, 120 }, relMs[5] = { 150, 300, 400, 800, 1500 };
             if (auto* ed = sp->findParentComponentOfClass<CrycatEditor>())
@@ -1173,15 +1136,9 @@ private:
                 const int sz = NineHandsWindow::handleSize (res, JucePlugin_Name, kNumSizes, inst);
                 if (sz >= 0) { pr.uiScaleIdx = inst; ed->applyScaleIndex (sz); return; }
             }
-            if (const int pc = NineHandsWindow::handleGlow (res, JucePlugin_Name)) { sp->glow = (float) pc / 100.0f; sp->repaint(); return; }
+            if (const int pc = NineHandsWindow::handleGlow (res, JucePlugin_Name)) { sp->glow = (float) pc / 100.0f; sp->repaint(); sp->say ("GLOW " + String (pc) + " %"); return; }
             if (res >= 1000) { sp->handleLearnChoice (res); return; }
-            if (res >= 101 && res < 101 + CrycatProcessor::kNumFactory) { pr.loadFactory (res - 101); sp->userSlot = 0; sp->statusUntil = 0.0; return; }
-            if (res > 200 && res < 210) { if (NineHandsUserPresets::load (pr, "Crycat", res - 200)) sp->userSlot = res - 200; return; }
-            if (res > 300 && res < 310)
-            {
-                if (NineHandsUserPresets::save (pr, "Crycat", res - 300, { "heel", "toe", "invert", "pc", "latch" })) sp->userSlot = res - 300;
-                return;
-            }
+            if (res >= 101 && res < 101 + CrycatProcessor::kNumFactory) { pr.loadFactory (res - 101); return; }
             switch (res)
             {
                 case 33: pr.togglePedalSwitch ("invert"); break;
@@ -1199,6 +1156,7 @@ private:
     }
 
     CrycatProcessor& proc;
+    NineHandsPresets::Menus userPresets { proc.presets, *this, [this] (const String& t) { say (t); } };
     ScaledCache bg, fsRefl, ledOn, ledGlow, tg[3];
     Image markerSrc, markerBig, markerSmall, print;
     TreadleWarp treadle;
@@ -1211,7 +1169,7 @@ private:
     // anti-gel v2 : échelle d'affichage, stabilisation après redimensionnement, suivi des redessins
     float dispScale = 1.0f, approxScale = 1.0f;
     int resizeSettle = 0;
-    double lastPaintMs = 0.0, repaintAskedMs = 0.0, lastScaleCheckMs = 0.0;
+    double lastPaintMs = 0.0, repaintAskedMs = 0.0, lastScaleCheckMs = 0.0, lastGlowReadMs = 0.0;
 public:
     void initCaches() { dispScale = physScale(); approxScale = (float) Component::getApproximateScaleFactorForComponent (this); resizeSettle = 0; rebuildCaches(); }
 private:
@@ -1225,9 +1183,10 @@ private:
     MarkerAnim rangeAnim, smallAnim[3];
 
     float drawnPedal = -1.0f, drawnSmall[3] = { -1.0f, -1.0f, -1.0f };
-    int drawnRange = -1, drawnFactory = -1;
+    int drawnRange = -1, lastPresetCounter = 0;
     bool drawnAuto = false, drawnOn = true, drawnArmed = false;
-    String drawnStatus;
+    String drawnStatus, presetText;
+    enum { showKnobs, showPedal, showRange }; int shown = showKnobs;      // ligne d'état : dernière commande qui a bougé
     String learnMsg;                       // "Q = CC 21" pendant 2 s après un MIDI Learn
     double learnMsgUntil = 0.0;
 };
@@ -1244,7 +1203,7 @@ CrycatEditor::CrycatEditor (CrycatProcessor& p) : AudioProcessorEditor (&p), pro
     hostLock.setLimits ((int) std::lround ((double) minH * kW / kH), minH, (int) std::lround ((double) maxH * kW / kH), maxH);
     getConstrainer()->setFixedAspectRatio ((double) kW / (double) kH);
     setOpaque (true);                    // anti-gel : l'hôte ne redessine jamais ce qui est derrière la fenêtre
-    // taille d'ouverture : celle enregistrée pour cette instance (projet) si elle existe,
+    // taille d'ouverture : celle choisie au menu de cette instance si elle existe,
     // sinon celle choisie dans le menu « Default size (new windows) »
     applyScaleIndex (NineHandsWindow::openIndex (JucePlugin_Name, proc.uiScaleIdx.load(), kNumSizes));
     view->initCaches();
@@ -1285,6 +1244,8 @@ void CrycatEditor::checkRenderer()
     if ((void*) getPeer() != lastPeer || Time::getMillisecondCounterHiRes() - lastRendererCheckMs > 1000.0)
         useSoftwareRenderer();
     hostLock.track (*this);
+    sizeKeeper.tick (*this, getHeight(), [this] { return (int) std::lround (kRefH * kScales[jlimit (0, 2, NineHandsWindow::openIndex (JucePlugin_Name, proc.uiScaleIdx.load(), kNumSizes))]); },
+                     [this] (int h) { setSize ((int) std::lround ((double) h * kW / kH), h); hostLock.enforce(); });
 }
 
 void CrycatEditor::resetRenderer()

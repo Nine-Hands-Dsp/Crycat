@@ -33,10 +33,10 @@ static float peakFreq (Settings s)
 int main()
 {
     Settings s; s.purr = 0.0f; s.smoothMs = 0.5f;
-    // 1) balayage GCB95 : ~450 Hz au talon, ~1,6 kHz à la pointe
+    // 1) balayage classique (plage 3) : ~450 Hz au talon, ~1,6 kHz à la pointe
     s.pedal = 0.0f; const float fh = peakFreq (s);
     s.pedal = 1.0f; const float ft = peakFreq (s);
-    std::printf ("GCB95 : talon %.0f Hz, pointe %.0f Hz\n", fh, ft);
+    std::printf ("plage 3 : talon %.0f Hz, pointe %.0f Hz\n", fh, ft);
     CHECK (fh > 380 && fh < 540, "talon %.0f", fh);
     CHECK (ft > 1350 && ft < 1850, "pointe %.0f", ft);
 

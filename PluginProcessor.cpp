@@ -8,8 +8,8 @@ const FactoryPreset& CrycatProcessor::factory (int i)
 {
     static const FactoryPreset f[kNumFactory] = {
         //  nom                                 range   Q      purr   boost  auto   pédale
-        { "GCB95 Classic",                        2,  0.40f, 0.20f, 0.00f, false, -1.0f },
-        { "Voodoo Fuzz Wah (V847)",               3,  0.50f, 0.30f, 0.20f, false, -1.0f },
+        { "Classic Wah",                          2,  0.40f, 0.20f, 0.00f, false, -1.0f },
+        { "Vintage Fuzz Wah",                     3,  0.50f, 0.30f, 0.20f, false, -1.0f },
         { "Funk Quack",                           4,  0.65f, 0.10f, 0.15f, false, -1.0f },
         { "Shriek Lead",                          5,  0.78f, 0.35f, 0.35f, false, -1.0f },
         { "Cocked Wah - Mid Honk",                2,  0.55f, 0.25f, 0.20f, false,  0.55f },
@@ -432,6 +432,20 @@ void CrycatProcessor::loadFactory (int index)
     setParamValue ("auto", f.autoMode ? 1.0f : 0.0f);
     if (f.pedal >= 0.0f) setParamValue ("pedal", f.pedal);
     setParamValue ("active", 1.0f);
+    currentPreset = currentFactory;
+    presets.noteFactory (currentFactory);
+    ++presetCounter;
+}
+
+// presets du dossier : tous les réglages, sauf l'étalonnage de la pédale, le MIDI et le footswitch
+static const StringArray presetSkip { "heel", "toe", "invert", "pc", "latch", "active" };
+
+void CrycatProcessor::writePreset (juce::XmlElement& x) const { NineHandsPresets::writeParameters (*this, x, presetSkip); }
+
+void CrycatProcessor::readPreset (const juce::XmlElement& x)
+{
+    NineHandsPresets::readParameters (*this, x, presetSkip);
+    setParamValue ("active", 1.0f);        // comme les presets d'usine
 }
 
 void CrycatProcessor::setCurrentProgram (int index)
@@ -454,7 +468,8 @@ void CrycatProcessor::getStateInformation (MemoryBlock& dest)
     for (int i = 0; i < numLearn; ++i)
         st.setProperty (String ("cc_") + learnDef (i).id, ccMap[i].load(), nullptr);
     st.setProperty ("noteFs", noteFs.load(), nullptr);
-    st.setProperty ("uiScaleIdx", uiScaleIdx.load(), nullptr);
+    st.setProperty ("currentPreset", currentPreset.load(), nullptr);
+    presets.store (st);
     st.setProperty ("factory", currentFactory, nullptr);
     st.setProperty ("autoMin", (double) autoMin.load(), nullptr);
     st.setProperty ("autoMax", (double) autoMax.load(), nullptr);
@@ -487,13 +502,13 @@ void CrycatProcessor::setStateInformation (const void* data, int size)
             for (int i = 0; i < numLearn; ++i) ccMap[i].store (factory ? -1 : loaded[i]);
             noteAuto = nAuto;
             noteFs   = nFs;
-            uiScaleIdx = jlimit (-1, 2, (int) st.getProperty ("uiScaleIdx", -1));
-            uiScaleIdx = -1;   // NINEHANDS_SIZE_SESSION : la fenetre rouvre a la taille par defaut du plugin (taille de l'instance gardee pendant la session seulement)
             currentFactory = jlimit (0, kNumFactory - 1, (int) st.getProperty ("factory", 0));
+            currentPreset = presets.restore (st, (int) st.getProperty ("currentPreset", currentFactory));
             autoMin = (float) (double) st.getProperty ("autoMin", 1.0);
             autoMax = (float) (double) st.getProperty ("autoMax", 0.0);
             pedalLive = mapPedal (pPedal->load(), false);
             autoHeld = false; fsHeld = false;
+            ++presetCounter;
         }
 }
 

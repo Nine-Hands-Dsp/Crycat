@@ -2,6 +2,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <atomic>
 #include "CrycatDSP.h"
+#include "NineHandsPresets.h"
 
 // ce que l'on peut assigner en MIDI depuis la fenêtre (clic droit -> MIDI learn)
 enum class MidiTarget { None = 0, Pedal = 1, AutoSwitch = 2, Footswitch = 3 };
@@ -94,7 +95,14 @@ public:
     void pollCalibration();
     bool isCalibrating() const { return juce::Time::getMillisecondCounter() < calibUntil.load(); }
 
-    std::atomic<int> uiScaleIdx { -1 };    // -1 = rien d'enregistré (taille par défaut choisie), 0 = 60 %, 1 = 75 %, 2 = 100 %
+    std::atomic<int> uiScaleIdx { -1 };    // taille choisie au menu de cette instance (-1 = taille par défaut), 0 = 60 %, 1 = 75 %, 2 = 100 %
+
+    std::atomic<int> currentPreset { 0 };  // 0.. usine, puis userIndex / editedIndex de NineHandsPresets.h
+    std::atomic<int> presetCounter { 0 };  // +1 à chaque preset chargé : la fenêtre affiche son nom tout de suite
+    void writePreset (juce::XmlElement&) const;        // presets du dossier choisi (NineHandsPresets.h)
+    void readPreset (const juce::XmlElement&);
+    NineHandsPresets::Library presets { JucePlugin_Name, [this] (juce::XmlElement& x) { writePreset (x); }, [this] (const juce::XmlElement& x) { readPreset (x); },
+                                        [this] { currentPreset = NineHandsPresets::userIndex; ++presetCounter; }, [] (NineHandsPresets::Library& l) { l.importSlots (l.appData().getChildFile ("Crycat").getChildFile ("UserPresets.xml")); } };
 
     juce::AudioProcessorValueTreeState apvts;
 
