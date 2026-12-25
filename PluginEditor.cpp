@@ -1196,7 +1196,7 @@ CrycatEditor::CrycatEditor (CrycatProcessor& p) : AudioProcessorEditor (&p), pro
     hostLock.setLimits ((int) std::lround ((double) minH * kW / kH), minH, (int) std::lround ((double) maxH * kW / kH), maxH);
     getConstrainer()->setFixedAspectRatio ((double) kW / (double) kH);
     setOpaque (true);                    // anti-gel : l'hôte ne redessine jamais ce qui est derrière la fenêtre
-    // taille de la fenêtre : celle choisie pour elle (enregistrée avec le projet), sinon la taille par défaut
+    // taille de la fenêtre : celle choisie pour elle (le temps de la session), sinon la taille par défaut
     auto step = [] (int i) { return (int) std::lround (kRefH * kScales[i]); };
     sizeKeeper.open (*this, WigaWindowSize::file (JucePlugin_Name), proc.ownSize, { { 60, step (0) }, { 75, step (1) }, { 100, step (2) } }, maxH,
                      [this] (int h) { setSize ((int) std::lround ((double) h * kW / kH), h); hostLock.enforce(); });

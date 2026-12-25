@@ -96,7 +96,7 @@ public:
     void pollCalibration();
     bool isCalibrating() const { return juce::Time::getMillisecondCounter() < calibUntil.load(); }
 
-    NineHandsSize::OwnSize ownSize;          // taille choisie pour cette fenêtre, enregistrée avec le projet
+    NineHandsSize::OwnSize ownSize;          // taille choisie pour cette fenêtre, le temps de la session
 
     std::atomic<int> currentPreset { 0 };  // 0.. usine, puis userIndex / editedIndex de NineHandsPresets.h
     std::atomic<int> presetCounter { 0 };  // +1 à chaque preset chargé : la fenêtre affiche son nom tout de suite
