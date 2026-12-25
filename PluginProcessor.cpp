@@ -475,7 +475,7 @@ void CrycatProcessor::getStateInformation (MemoryBlock& dest)
     st.setProperty ("factory", currentFactory, nullptr);
     st.setProperty ("autoMin", (double) autoMin.load(), nullptr);
     st.setProperty ("autoMax", (double) autoMax.load(), nullptr);
-    if (auto xml = st.createXml()) copyXmlToBinary (*xml, dest);
+    if (auto xml = st.createXml()) { ownSize.save (*xml); copyXmlToBinary (*xml, dest); }
 }
 
 void CrycatProcessor::setStateInformation (const void* data, int size)
@@ -483,6 +483,7 @@ void CrycatProcessor::setStateInformation (const void* data, int size)
     if (auto xml = getXmlFromBinary (data, size))
         if (xml->hasTagName (apvts.state.getType()))
         {
+            ownSize.load (*xml);
             const auto st = ValueTree::fromXml (*xml);
             apvts.replaceState (st);
             // assignations MIDI Learn (-1 = non assigne) ; projet < 1.5 : ccPedal / ccAuto / ccFs

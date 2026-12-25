@@ -1113,10 +1113,7 @@ public:
         m.addSubMenu ("MIDI", midi);
         m.addSeparator();
 
-        const char* names[kNumSizes] = { "60 %", "75 %", "100 %" };
-        int heights[kNumSizes];
-        for (int i = 0; i < kNumSizes; ++i) heights[i] = (int) std::lround (kRefH * kScales[i]);
-        m.addSubMenu ("Plugin Size", NineHandsWindow::sizeMenu (JucePlugin_Name, kNumSizes, names, heights, ed != nullptr ? ed->getHeight() : 0));
+        if (ed != nullptr) m.addSubMenu ("Plugin Size", ed->sizeKeeper.menu());
         m.addSubMenu ("Glow Intensity", NineHandsWindow::glowMenu (roundToInt (glow * 100.0f)));
         return m;
     }
@@ -1131,11 +1128,7 @@ private:
             auto& pr = sp->proc;
             const int glideMs[6] = { 0, 8, 15, 30, 60, 120 }, relMs[5] = { 150, 300, 400, 800, 1500 };
             if (auto* ed = sp->findParentComponentOfClass<CrycatEditor>())
-            {
-                int inst = pr.uiScaleIdx.load();
-                const int sz = NineHandsWindow::handleSize (res, JucePlugin_Name, kNumSizes, inst);
-                if (sz >= 0) { pr.uiScaleIdx = inst; ed->applyScaleIndex (sz); return; }
-            }
+                if (ed->sizeKeeper.handle (res)) return;
             if (const int pc = NineHandsWindow::handleGlow (res, JucePlugin_Name)) { sp->glow = (float) pc / 100.0f; sp->repaint(); sp->say ("GLOW " + String (pc) + " %"); return; }
             if (res >= 1000) { sp->handleLearnChoice (res); return; }
             if (res >= 101 && res < 101 + CrycatProcessor::kNumFactory) { pr.loadFactory (res - 101); return; }
@@ -1203,9 +1196,10 @@ CrycatEditor::CrycatEditor (CrycatProcessor& p) : AudioProcessorEditor (&p), pro
     hostLock.setLimits ((int) std::lround ((double) minH * kW / kH), minH, (int) std::lround ((double) maxH * kW / kH), maxH);
     getConstrainer()->setFixedAspectRatio ((double) kW / (double) kH);
     setOpaque (true);                    // anti-gel : l'hôte ne redessine jamais ce qui est derrière la fenêtre
-    // taille d'ouverture : celle choisie au menu de cette instance si elle existe,
-    // sinon celle choisie dans le menu « Default size (new windows) »
-    applyScaleIndex (NineHandsWindow::openIndex (JucePlugin_Name, proc.uiScaleIdx.load(), kNumSizes));
+    // taille de la fenêtre : celle choisie pour elle (enregistrée avec le projet), sinon la taille par défaut
+    auto step = [] (int i) { return (int) std::lround (kRefH * kScales[i]); };
+    sizeKeeper.open (*this, WigaWindowSize::file (JucePlugin_Name), proc.ownSize, { { 60, step (0) }, { 75, step (1) }, { 100, step (2) } }, maxH,
+                     [this] (int h) { setSize ((int) std::lround ((double) h * kW / kH), h); hostLock.enforce(); });
     view->initCaches();
 }
 
@@ -1244,8 +1238,7 @@ void CrycatEditor::checkRenderer()
     if ((void*) getPeer() != lastPeer || Time::getMillisecondCounterHiRes() - lastRendererCheckMs > 1000.0)
         useSoftwareRenderer();
     hostLock.track (*this);
-    sizeKeeper.tick (*this, getHeight(), [this] { return (int) std::lround (kRefH * kScales[jlimit (0, 2, NineHandsWindow::openIndex (JucePlugin_Name, proc.uiScaleIdx.load(), kNumSizes))]); },
-                     [this] (int h) { setSize ((int) std::lround ((double) h * kW / kH), h); hostLock.enforce(); });
+    sizeKeeper.tick();
 }
 
 void CrycatEditor::resetRenderer()
@@ -1263,20 +1256,6 @@ void CrycatEditor::resized()
 {
     // tolérance de 2 px (mise à l'échelle Windows 125 / 150 %) : les limites du constrainer suffisent, pas de boucle avec l'hôte
     view->setBounds (getLocalBounds());
-}
-
-int CrycatEditor::getScaleIndex() const
-{
-    const float sc = (float) getHeight() / kRefH;
-    for (int i = 0; i < 3; ++i) if (std::abs (sc - kScales[i]) < 0.02f) return i;
-    return -1;
-}
-
-void CrycatEditor::setScaleIndex (int idx)
-{
-    idx = jlimit (0, 2, idx);
-    proc.uiScaleIdx = idx;               // taille choisie pour cette instance (enregistrée avec le projet)
-    applyScaleIndex (idx);
 }
 
 void CrycatEditor::applyScaleIndex (int idx)

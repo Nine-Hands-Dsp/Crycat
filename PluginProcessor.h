@@ -3,6 +3,7 @@
 #include <atomic>
 #include "CrycatDSP.h"
 #include "NineHandsPresets.h"
+#include "NineHandsSize.h"
 
 // ce que l'on peut assigner en MIDI depuis la fenêtre (clic droit -> MIDI learn)
 enum class MidiTarget { None = 0, Pedal = 1, AutoSwitch = 2, Footswitch = 3 };
@@ -95,7 +96,7 @@ public:
     void pollCalibration();
     bool isCalibrating() const { return juce::Time::getMillisecondCounter() < calibUntil.load(); }
 
-    std::atomic<int> uiScaleIdx { -1 };    // taille choisie au menu de cette instance (-1 = taille par défaut), 0 = 60 %, 1 = 75 %, 2 = 100 %
+    NineHandsSize::OwnSize ownSize;          // taille choisie pour cette fenêtre, enregistrée avec le projet
 
     std::atomic<int> currentPreset { 0 };  // 0.. usine, puis userIndex / editedIndex de NineHandsPresets.h
     std::atomic<int> presetCounter { 0 };  // +1 à chaque preset chargé : la fenêtre affiche son nom tout de suite
